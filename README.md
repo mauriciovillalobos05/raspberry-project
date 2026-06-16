@@ -82,3 +82,55 @@ sudo iptables -A FORWARD ...     # Append at bottom (too late!)
 By assigning `wlp4s0` to `external` and `enp0s31f6` to `internal`, firewalld knew which side was the internet and which was your local network, and applied the right rules automatically.
 
 The final fix — the **rich rule** — explicitly told firewalld to accept traffic coming from the Pi's network (`10.42.0.0/24`) through the external zone, unblocking it completely.
+
+## Networking
+
+This project documents a network reconnaissance and analysis exercise conducted against a local Raspberry Pi target. The objective was to discover active network services, analyze service exposure, and observe packet-level network behavior using both active and passive techniques.
+
+The investigation was structured into two primary phases: **Active Probing** and **Passive Observation**.
+
+### 1. Active Probing
+
+Active probing involves sending crafted network packets directly to the target system to stimulate a response, mapping out its security posture.
+
+For this phase, **Nmap** was utilized with the following command:
+`sudo nmap -sS -sV -p- 10.42.0.100`
+
+**Flag Breakdown:**
+
+- **`sS` (TCP SYN Scan):** Conducts a "half-open" or stealth scan by sending a SYN packet and tearing down the connection with a RST packet before it fully establishes, minimizing application-layer logging.
+- **`sV` (Service/Version Detection):** Actively probes open ports to determine the exact software name and version number running behind them.
+- **`p-` (All Ports Scan):** Scans all 65,535 TCP ports to ensure hidden or non-standard services are not missed.
+
+### 2. Passive Observation
+
+Passive observation involves sniffing raw network traffic during the active scan to analyze exactly how the target machine responds at the TCP/IP layer.
+
+**Wireshark** was deployed to monitor the local interface. To isolate the relevant Nmap traffic from background network noise, the following display filters were used:
+
+**Identifying Open Ports**
+To find active services, the capture was filtered for packets where the target Raspberry Pi responded with both a Synchronize and an Acknowledge flag:
+`tcp.flags.syn == 1 and tcp.flags.ack == 1 and ip.src == 10.42.0.100`
+
+**Identifying Closed Ports**
+To identify unavailable services, the capture was filtered for packets where the target system rejected the connection request using a Reset flag:
+`tcp.flags.reset == 1 and ip.src == 10.42.0.100`
+
+### Key Findings & Security Implications
+
+The combined results of the active scan and packet analysis yielded the following critical data points:
+
+**1. Exposed Service & CVE Risk**
+The scan revealed that **only Port 22 (SSH)** is open on the Raspberry Pi.
+
+- **Detected Service:** SSH
+- **Version Banner:** OpenSSH 10.0p2 Debian 7+deb13u4
+
+> **Security Risk:** Broadcasting the exact software version presents an information disclosure risk. Attackers conducting reconnaissance can easily cross-reference OpenSSH 10.0p2 with public vulnerability databases (such as the National Vulnerability Database) to find known CVEs (Common Vulnerabilities and Exposures) and launch targeted exploits.
+> 
+
+**2. Hardware Identification via MAC Address**
+Nmap successfully captured the physical MAC address of the Raspberry Pi during the local subnet scan.
+
+- **Persistence:** Unlike IP addresses—which change frequently due to DHCP lease expirations—the MAC address is burned into the hardware and remains permanent. This is highly useful for defenders to track down the exact physical machine regardless of its network configuration.
+- **Vendor Lookup:** The MAC address prefix allowed for the instant identification of the underlying hardware vendor, confirming the device footprint.
